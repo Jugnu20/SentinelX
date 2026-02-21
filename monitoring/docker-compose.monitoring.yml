@@ -1,0 +1,47 @@
+# monitoring/docker-compose.monitoring.yml
+#
+# Prometheus + Grafana observability stack for SentinelX.
+# Run with:
+#   docker compose -f docker-compose.yml -f monitoring/docker-compose.monitoring.yml up -d
+
+services:
+
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    container_name: sentinelx-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:10.3.1
+    container_name: sentinelx-grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: sentinelx
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/sentinelx.json
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+    name: sentinelx-prometheus-data
+  grafana-data:
+    name: sentinelx-grafana-data
+
+networks:
+  default:
+    name: sentinelx-network
+    external: true

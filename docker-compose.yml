@@ -1,0 +1,228 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: sentinelx-zookeeper
+    hostname: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    healthcheck:
+      test: [ "CMD", "bash", "-c", "echo ruok | nc localhost 2181" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: sentinelx-kafka
+    hostname: kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    healthcheck:
+      test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092" ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.5.0
+    container_name: sentinelx-schema-registry
+    hostname: schema-registry
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: "kafka:29092"
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8081/subjects" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: sentinelx-kafka-ui
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: sentinelx-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
+      DYNAMIC_CONFIG_ENABLED: "true"
+
+  # ── Model cache initializer ─────────────────────────────────────────────────
+  # Runs once to download all HuggingFace models into the shared volume.
+  # All AI services depend on this completing successfully.
+  init-models:
+    build:
+      context: .
+      dockerfile: services/base/Dockerfile
+    container_name: sentinelx-init-models
+    command: python scripts/preload_models.py
+    volumes:
+      - model-cache:/models
+      - ./scripts:/app/scripts
+    environment:
+      TRANSFORMERS_CACHE: /models
+      HF_HOME: /models
+    restart: "no"
+
+  # ── NLP Service ─────────────────────────────────────────────────────────────
+  nlp-service:
+    build:
+      context: .
+      dockerfile: services/nlp/Dockerfile
+    container_name: sentinelx-nlp
+    depends_on:
+      kafka:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/models
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSFORMERS_CACHE: /models
+      HF_HOME: /models
+      LOG_LEVEL: INFO
+      BATCH_SIZE: "16"
+    restart: on-failure
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import services.nlp.processor" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── Risk Scoring Service ────────────────────────────────────────────────────
+  risk-service:
+    build:
+      context: .
+      dockerfile: services/risk/Dockerfile
+    container_name: sentinelx-risk
+    depends_on:
+      kafka:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/models
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LOG_LEVEL: INFO
+      BATCH_SIZE: "16"
+    restart: on-failure
+
+  # ── Misinformation Detector ─────────────────────────────────────────────────
+  misinfo-service:
+    build:
+      context: .
+      dockerfile: services/misinfo/Dockerfile
+    container_name: sentinelx-misinfo
+    depends_on:
+      kafka:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/models
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSFORMERS_CACHE: /models
+      HF_HOME: /models
+      LOG_LEVEL: INFO
+      BATCH_SIZE: "16"
+    restart: on-failure
+
+  # ── Entity Aggregation Service ──────────────────────────────────────────────
+  entity-service:
+    build:
+      context: .
+      dockerfile: services/entities/Dockerfile
+    container_name: sentinelx-entities
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LOG_LEVEL: INFO
+    restart: on-failure
+
+  # ── Vision Service ──────────────────────────────────────────────────────────
+  vision-service:
+    build:
+      context: .
+      dockerfile: services/vision/Dockerfile
+    container_name: sentinelx-vision
+    depends_on:
+      kafka:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/models
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSFORMERS_CACHE: /models
+      HF_HOME: /models
+      LOG_LEVEL: INFO
+    restart: on-failure
+
+  # ── QA REST API ─────────────────────────────────────────────────────────────
+  qa-api:
+    build:
+      context: .
+      dockerfile: services/qa_api/Dockerfile
+    container_name: sentinelx-qa-api
+    depends_on:
+      kafka:
+        condition: service_healthy
+      init-models:
+        condition: service_completed_successfully
+    volumes:
+      - model-cache:/models
+    ports:
+      - "8000:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TRANSFORMERS_CACHE: /models
+      HF_HOME: /models
+      LOG_LEVEL: INFO
+    restart: on-failure
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  model-cache:
+    name: sentinelx-model-cache
+
+networks:
+  default:
+    name: sentinelx-network

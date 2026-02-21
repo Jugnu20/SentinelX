@@ -1,0 +1,32 @@
+# monitoring/prometheus.yml
+# Prometheus scrape config — scrapes /metrics on port 9090 from all AI services.
+
+global:
+  scrape_interval:     15s
+  evaluation_interval: 15s
+
+scrape_configs:
+
+  - job_name: "sentinelx-nlp"
+    static_configs:
+      - targets: ["nlp-service:9090"]
+
+  - job_name: "sentinelx-risk"
+    static_configs:
+      - targets: ["risk-service:9090"]
+
+  - job_name: "sentinelx-misinfo"
+    static_configs:
+      - targets: ["misinfo-service:9090"]
+
+  - job_name: "sentinelx-entities"
+    static_configs:
+      - targets: ["entity-service:9090"]
+
+  - job_name: "sentinelx-vision"
+    static_configs:
+      - targets: ["vision-service:9090"]
+
+  - job_name: "sentinelx-qa-api"
+    static_configs:
+      - targets: ["qa-api:9090"]
