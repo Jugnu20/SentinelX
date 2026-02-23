@@ -7,21 +7,20 @@ Consumes:  raw-social  (social posts with image_url)
 Produces:  enriched-vision
 """
 
+from confluent_kafka import Consumer, Producer
 import json
 import os
 import signal
 import sys
-import logging
 
-from confluent_kafka import Consumer, Producer
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
 
+# Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("vision.service")
+logger = get_logger("vision-service")
+metrics = get_metrics("vision-service")
 
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
@@ -44,6 +43,10 @@ def _delivery(err, msg):
 def run():
     signal.signal(signal.SIGINT,  _sig)
     signal.signal(signal.SIGTERM, _sig)
+
+    # Start Prometheus metrics server
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
 
     logger.info("Loading VisionProcessor...")
     vision = VisionProcessor()
@@ -74,8 +77,9 @@ def run():
             producer.produce(topic=ENRICHED_VISION, key=key, value=payload, callback=_delivery)
             producer.poll(0)
             total += 1
-
-            label = result.get("image_crisis_label", "?")
+            
+            label = result.get("image_crisis_label", "unknown")
+            metrics.record_processed(crisis_type=label)
             conf  = result.get("image_crisis_confidence", 0.0)
             if label not in ("no_image", "fetch_failed", "error", "normal scene"):
                 logger.warning(f"🖼️  Vision {label} ({conf:.2f}) | {event.get('title', '')[:60]}")
@@ -84,6 +88,7 @@ def run():
 
         except Exception as exc:
             logger.error(f"Vision error: {exc}", exc_info=True)
+            metrics.record_error("vision_processing_error")
 
     producer.flush(30)
     consumer.close()

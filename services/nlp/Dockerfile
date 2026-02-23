@@ -1,4 +1,4 @@
-FROM sentinelx-base:latest
+FROM sentinelx-base:fix
 
 COPY services/nlp/ ./services/nlp/
 

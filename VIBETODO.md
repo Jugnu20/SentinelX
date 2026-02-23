@@ -5,7 +5,7 @@
 ---
 
 ## TASK 01 — Add Kafka Topics & Shared Config
-**Status:** [ ]
+**Status:** [x]
 
 Add the following new Kafka topics to the existing docker-compose or Kafka config:
 - raw-news (may already exist)
@@ -24,7 +24,7 @@ Also create a shared config file at `config/topics.py` that exports all topic na
 ---
 
 ## TASK 02 — Base Docker Image & Model Cache Volume
-**Status:** [ ]
+**Status:** [x]
 
 We are running Hugging Face Transformers models in Docker microservices. Re-downloading models on every container restart is unacceptable.
 
@@ -46,7 +46,7 @@ Do the following:
 ---
 
 ## TASK 03 — NLP Processor Class
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/nlp/processor.py` with a class `NLPProcessor`.
 
@@ -69,7 +69,7 @@ Also implement `batch_process(articles: list) -> list` that processes in batches
 ---
 
 ## TASK 04 — NLP Kafka Service
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/nlp/main.py` — the entrypoint for the NLP microservice.
 
@@ -90,7 +90,7 @@ Also create:
 ---
 
 ## TASK 05 — Risk Scoring Engine
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/risk/scorer.py` with a `RiskScorer` class.
 
@@ -112,7 +112,7 @@ Create Dockerfile and requirements.txt for this service.
 ---
 
 ## TASK 06 — Misinformation Detector Service
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/misinfo/detector.py` with a `MisinfoDetector` class.
 
@@ -133,7 +133,7 @@ Create Dockerfile and requirements.txt.
 ---
 
 ## TASK 07 — Entity Aggregation Service
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/entities/aggregator.py`.
 
@@ -158,7 +158,7 @@ Create `services/entities/main.py`, Dockerfile, requirements.txt.
 ---
 
 ## TASK 08 — Vision Service
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/vision/processor.py` with a `VisionProcessor` class.
 
@@ -181,7 +181,7 @@ Create Dockerfile and requirements.txt.
 ---
 
 ## TASK 09 — Question Answering REST API
-**Status:** [ ]
+**Status:** [x]
 
 Create `services/qa_api/main.py` — a FastAPI service for querying live crisis events in natural language.
 
@@ -204,7 +204,7 @@ Create Dockerfile and requirements.txt. Expose port 8000.
 ---
 
 ## TASK 10 — Wire Everything in docker-compose
-**Status:** [ ]
+**Status:** [x]
 
 Update the root `docker-compose.yml` to include all new AI services.
 
@@ -232,7 +232,7 @@ Add a `Makefile` with targets:
 ---
 
 ## TASK 11 — Integration Tests
-**Status:** [ ]
+**Status:** [x]
 
 Create `tests/integration/test_pipeline.py` with the following pytest tests:
 
@@ -252,7 +252,7 @@ Create `pytest.ini` marking unit vs integration tests separately.
 ---
 
 ## TASK 12 — Logging, Metrics & Monitoring
-**Status:** [ ]
+**Status:** [x]
 
 Add observability across all services.
 

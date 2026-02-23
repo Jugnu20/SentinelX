@@ -161,9 +161,9 @@ def run_consumer(
                 else:
                     logger.debug(
                         "post_processed",
-                        post_id=enriched["post_id"],
-                        subreddit=enriched.get("subreddit"),
-                        engagement=enriched.get("engagement_tier"),
+                        article_id=enriched["article_id"],
+                        source=enriched.get("source_name"),
+                        topic=enriched.get("topic"),
                     )
 
             except Exception as exc:  # noqa: BLE001

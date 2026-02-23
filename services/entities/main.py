@@ -11,19 +11,19 @@ import json
 import os
 import signal
 import sys
-import time
 import threading
-import logging
+import time
 
 from confluent_kafka import Consumer, Producer
 
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
+
+# Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("entity.service")
+logger = get_logger("entity-service")
+metrics = get_metrics("entity-service")
 
 BOOTSTRAP      = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 FLUSH_INTERVAL = int(os.getenv("ENTITY_FLUSH_INTERVAL", "60"))
@@ -48,6 +48,10 @@ def run():
     signal.signal(signal.SIGINT,  _sig)
     signal.signal(signal.SIGTERM, _sig)
 
+    # Start Prometheus metrics server
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
+
     aggregator = EntityAggregator(flush_interval_sec=FLUSH_INTERVAL)
     consumer   = Consumer({
         "bootstrap.servers":  BOOTSTRAP,
@@ -70,8 +74,10 @@ def run():
                 event = json.loads(msg.value().decode("utf-8"))
                 aggregator.ingest(event)
                 total_ingested += 1
+                metrics.record_processed(count=1)
             except Exception as exc:
                 logger.warning(f"Entity ingest error: {exc}")
+                metrics.record_error("entity_ingest_error")
 
         # Flush on interval
         if time.time() - last_flush >= FLUSH_INTERVAL:

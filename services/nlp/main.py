@@ -20,19 +20,17 @@ import os
 import signal
 import sys
 import time
-import logging
-from datetime import datetime, timezone
 
 from confluent_kafka import Consumer, Producer, KafkaException, KafkaError
+
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
 
 # Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("nlp.service")
+logger = get_logger("nlp-service")
+metrics = get_metrics("nlp-service")
 
 BOOTSTRAP  = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "16"))
@@ -80,6 +78,10 @@ def run():
     signal.signal(signal.SIGINT,  _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
 
+    # Start Prometheus metrics server
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
+
     logger.info("Loading NLPProcessor (this takes ~60s on first run)...")
     from services.nlp.processor import NLPProcessor
     nlp = NLPProcessor()
@@ -109,7 +111,11 @@ def run():
         elapsed = time.time() - batch_start
         if buffer and (len(buffer) >= BATCH_SIZE or elapsed >= MAX_WAIT_S):
             t0 = time.time()
-            results = nlp.batch_process(buffer)
+            metrics.set_batch_size(len(buffer))
+            
+            with metrics.timer():
+                results = nlp.batch_process(buffer)
+            
             processing_ms = int((time.time() - t0) * 1000)
 
             for article in results:
@@ -119,6 +125,7 @@ def run():
                 if article.get("_nlp_error"):
                     # Route to dead-letter queue
                     logger.warning(f"DLQ: {article_id} — {article['_nlp_error']}")
+                    metrics.record_error("nlp_processing_error")
                     producer.produce(
                         topic=NLP_ERRORS,
                         key=article_id.encode("utf-8"),
@@ -126,6 +133,7 @@ def run():
                         callback=_delivery_report,
                     )
                 else:
+                    metrics.record_processed(crisis_type=crisis)
                     producer.produce(
                         topic=ENRICHED_NLP,
                         key=article_id.encode("utf-8"),
@@ -138,7 +146,6 @@ def run():
                             "article_id":        article_id,
                             "crisis_type":       crisis,
                             "processing_time_ms": processing_ms,
-                            "log_level":         "INFO",
                         }
                     )
 

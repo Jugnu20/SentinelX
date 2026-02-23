@@ -10,25 +10,24 @@ Endpoints:
   GET  /alerts    → Last 10 messages from alerts-high-priority
 """
 
+from confluent_kafka import Consumer, KafkaError
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from typing import Optional
 import json
 import os
 import sys
-import logging
+import time
 from datetime import datetime, timezone
-from typing import Optional
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-import uvicorn
-from confluent_kafka import Consumer, KafkaError
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
 
+# Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("qa.api")
+logger = get_logger("qa-api")
+metrics = get_metrics("qa-api")
 
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
@@ -61,14 +60,13 @@ def _read_latest(topic: str, n: int = 20, timeout: float = 5.0) -> list[dict]:
     """
     consumer = Consumer({
         "bootstrap.servers":  BOOTSTRAP,
-        "group.id":           f"sentinelx-qa-reader-{topic.replace('-','_')}",
-        "auto.offset.reset":  "latest",
+        "group.id":           f"sentinelx-qa-reader-{topic.replace('-','_')}-{time.time()}",
+        "auto.offset.reset":  "earliest",
         "enable.auto.commit": False,
     })
     consumer.subscribe([topic])
 
     messages = []
-    import time
     deadline = time.time() + timeout
     while time.time() < deadline and len(messages) < n:
         msg = consumer.poll(timeout=0.5)
@@ -99,9 +97,28 @@ class AskResponse(BaseModel):
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+@app.get("/")
+def read_root():
+    return {
+        "message": "Welcome to SentinelX QA API",
+        "endpoints": {
+            "health": "/health",
+            "ask": "/ask (POST)",
+            "hotspots": "/hotspots",
+            "alerts": "/alerts",
+            "docs": "/docs"
+        }
+    }
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "sentinelx-qa-api"}
+
+@app.on_event("startup")
+def startup_event():
+    # Start Prometheus metrics server on port 9090
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
 
 
 @app.post("/ask", response_model=AskResponse)
@@ -131,7 +148,10 @@ def ask(req: AskRequest):
         raise HTTPException(status_code=422, detail="Could not build context from available articles")
 
     nlp    = get_nlp()
-    result = nlp.answer(req.question, context)
+    with metrics.timer():
+        result = nlp.answer(req.question, context)
+
+    metrics.record_processed(count=1)
 
     return AskResponse(
         answer=result["answer"],

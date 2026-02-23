@@ -17,8 +17,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
+# We pin numpy strictly to <2.0 (specifically 1.26.4) to avoid compatibility issues 
+# with the pre-compiled torch/transformers versions used here.
 RUN pip install --no-cache-dir \
-    torch==2.1.2+cpu \
+    "numpy==1.26.4" \
+    "torch==2.1.2+cpu" \
     --extra-index-url https://download.pytorch.org/whl/cpu
 
 RUN pip install --no-cache-dir \

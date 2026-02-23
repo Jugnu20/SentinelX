@@ -206,7 +206,7 @@ services:
     volumes:
       - model-cache:/models
     ports:
-      - "8000:8000"
+      - "8001:8000"
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TRANSFORMERS_CACHE: /models

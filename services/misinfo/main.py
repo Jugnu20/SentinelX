@@ -8,21 +8,20 @@ Produces:  enriched-misinfo
            alerts-high-priority  (if misinfo_flag is True, tagged MISINFO)
 """
 
+from confluent_kafka import Consumer, Producer
 import json
 import os
 import signal
 import sys
-import logging
 
-from confluent_kafka import Consumer, Producer
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
 
+# Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("misinfo.service")
+logger = get_logger("misinfo-service")
+metrics = get_metrics("misinfo-service")
 
 BOOTSTRAP  = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "16"))
@@ -49,6 +48,10 @@ def run():
     signal.signal(signal.SIGINT,  _sig)
     signal.signal(signal.SIGTERM, _sig)
 
+    # Start Prometheus metrics server
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
+
     logger.info("Loading MisinfoDetector...")
     detector = MisinfoDetector()
 
@@ -71,8 +74,9 @@ def run():
         if msg is not None and not msg.error():
             try:
                 buffer.append(json.loads(msg.value().decode("utf-8")))
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.error(f"JSON decode failed: {exc}")
+                metrics.record_error("json_decode_error")
 
         elapsed = time.time() - batch_start
         if buffer and (len(buffer) >= BATCH_SIZE or elapsed >= MAX_WAIT_S):
@@ -95,6 +99,7 @@ def run():
 
             producer.poll(0)
             total += len(buffer)
+            metrics.record_processed(count=len(buffer))
             logger.info(f"Misinfo batch {len(buffer)} processed | total={total}")
             buffer.clear()
             batch_start = time.time()

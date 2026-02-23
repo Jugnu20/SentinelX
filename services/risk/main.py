@@ -8,21 +8,20 @@ Produces:  enriched-risk
            alerts-high-priority  (if alert_level == "HIGH")
 """
 
+from confluent_kafka import Consumer, Producer, KafkaException
 import json
 import os
 import signal
 import sys
-import logging
 
-from confluent_kafka import Consumer, Producer, KafkaException
+from shared.logging_config import get_logger
+from shared.metrics import get_metrics, start_metrics_server
 
+# Ensure project root is on path when run inside Docker
 sys.path.insert(0, "/app")
 
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO"),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
-logger = logging.getLogger("risk.service")
+logger = get_logger("risk-service")
+metrics = get_metrics("risk-service")
 
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
@@ -46,6 +45,10 @@ def _delivery_report(err, msg):
 def run():
     signal.signal(signal.SIGINT,  _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)
+
+    # Start Prometheus metrics server
+    start_metrics_server(port=9090)
+    logger.info("Metrics server started on port 9090")
 
     scorer   = RiskScorer()
     consumer = Consumer({
@@ -99,13 +102,20 @@ def run():
 
             producer.poll(0)
             total += 1
+            metrics.record_processed(crisis_type=scored.get("crisis_type", "unknown"))
+            
             logger.info(
-                f"risk_scored",
-                extra={"article_id": scored.get("article_id"), "alert_level": scored["alert_level"], "score": scored["risk_score"]}
+                "risk_scored",
+                extra={
+                    "article_id": scored.get("article_id"), 
+                    "alert_level": scored["alert_level"], 
+                    "score": scored["risk_score"]
+                }
             )
 
         except Exception as exc:
             logger.error(f"Risk scoring error: {exc}", exc_info=True)
+            metrics.record_error("risk_scoring_error")
 
     producer.flush(30)
     consumer.close()
