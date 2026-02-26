@@ -23,7 +23,7 @@ from confluent_kafka import Producer, KafkaException
 
 from producer.config import RedditConfig, KafkaProducerConfig
 from kafka.serializers import build_post_message, validate_post_message, serialize_tweet
-from utils.logger import get_logger
+from shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 

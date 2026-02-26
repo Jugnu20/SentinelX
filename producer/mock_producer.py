@@ -24,7 +24,7 @@ from confluent_kafka import Producer, KafkaException
 from kafka.serializers import serialize_tweet, validate_tweet_message
 from producer.config import KafkaProducerConfig
 from producer.twitter_producer import build_kafka_producer, _delivery_report
-from utils.logger import get_logger
+from shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 

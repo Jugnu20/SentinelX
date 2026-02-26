@@ -36,7 +36,7 @@ BOOTSTRAP  = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "16"))
 MAX_WAIT_S = 2.0          # max seconds to accumulate a batch
 
-from config.topics import RAW_NEWS, RAW_SOCIAL, ENRICHED_NLP, NLP_ERRORS
+from config.topics import ENRICHED_COUNTED, ENRICHED_NLP, NLP_ERRORS
 
 _shutdown = False
 
@@ -50,8 +50,8 @@ def _handle_signal(sig, frame):
 def _make_consumer() -> Consumer:
     return Consumer({
         "bootstrap.servers":  BOOTSTRAP,
-        "group.id":           "sentinelx-nlp-service",
-        "auto.offset.reset":  "latest",
+        "group.id":           "sentinelx-nlp-service-v2",
+        "auto.offset.reset":  "earliest",
         "enable.auto.commit": True,
         "max.poll.interval.ms": 600000,   # 10 min — NLP is slow
         "session.timeout.ms":   30000,
@@ -89,8 +89,8 @@ def run():
 
     consumer = _make_consumer()
     producer = _make_producer()
-    consumer.subscribe([RAW_NEWS, RAW_SOCIAL])
-    logger.info(f"Subscribed to [{RAW_NEWS}, {RAW_SOCIAL}] → publishing to {ENRICHED_NLP}")
+    consumer.subscribe([ENRICHED_COUNTED])
+    logger.info(f"Subscribed to [{ENRICHED_COUNTED}] → publishing to {ENRICHED_NLP}")
 
     buffer:    list[dict] = []
     raw_msgs:  list       = []

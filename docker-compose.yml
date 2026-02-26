@@ -74,6 +74,7 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
       KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
       DYNAMIC_CONFIG_ENABLED: "true"
+      AUTH_TYPE: DISABLED
 
   # ── Model cache initializer ─────────────────────────────────────────────────
   # Runs once to download all HuggingFace models into the shared volume.
@@ -117,6 +118,23 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # ── Source Count Aggregator ─────────────────────────────────────────────────
+  aggregator-service:
+    build:
+      context: .
+      dockerfile: services/aggregator/Dockerfile
+    container_name: sentinelx-aggregator
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      LOG_LEVEL: INFO
+    restart: on-failure
 
   # ── Risk Scoring Service ────────────────────────────────────────────────────
   risk-service:
@@ -218,6 +236,66 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  # ── Redis (for source counting) ─────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: sentinelx-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── WebSocket Gateway ───────────────────────────────────────────────────────
+  ws-gateway:
+    build:
+      context: .
+      dockerfile: services/ws_gateway/Dockerfile
+    container_name: sentinelx-ws-gateway
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8002:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LOG_LEVEL: INFO
+    restart: on-failure
+
+  # ── Geo-Clustering Service ──────────────────────────────────────────────────
+  geo-cluster:
+    build:
+      context: .
+      dockerfile: services/geo_cluster/Dockerfile
+    container_name: sentinelx-geo-cluster
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      REDIS_HOST: redis
+      LOG_LEVEL: INFO
+    restart: on-failure
+
+  # ── AI Briefing Generator ───────────────────────────────────────────────────
+  briefing-service:
+    build:
+      context: .
+      dockerfile: services/briefing/Dockerfile
+    container_name: sentinelx-briefing
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      BRIEFING_INTERVAL_MIN: 10
+      LOG_LEVEL: INFO
+    restart: on-failure
 
 volumes:
   model-cache:

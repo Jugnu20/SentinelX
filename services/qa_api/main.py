@@ -31,7 +31,7 @@ metrics = get_metrics("qa-api")
 
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
-from config.topics import ENRICHED_NLP, ENRICHED_ENTITIES, ALERTS_HIGH_PRIORITY
+from config.topics import ENRICHED_NLP, ENRICHED_ENTITIES, ALERTS_HIGH_PRIORITY, ENRICHED_CLUSTERED, BRIEFINGS
 
 app = FastAPI(
     title="SentinelX QA API",
@@ -185,6 +185,29 @@ def alerts():
         "alerts":   items,
         "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.get("/clusters")
+def clusters():
+    """Return the latest geo-clustered events."""
+    items = _read_latest(ENRICHED_CLUSTERED, n=100, timeout=3.0)
+    return {
+        "count": len(items),
+        "events": items,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/briefing/latest")
+def latest_briefing():
+    """Return the latest AI-generated situational briefing."""
+    items = _read_latest(BRIEFINGS, n=1, timeout=3.0)
+    if not items:
+        return {
+            "briefing_at": None,
+            "summary": "No briefings available yet.",
+        }
+    return items[-1]
 
 
 # ── Entrypoint ────────────────────────────────────────────────────────────────

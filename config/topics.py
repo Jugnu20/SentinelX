@@ -15,9 +15,14 @@ ENRICHED_NLP    = "enriched-nlp"    # After NLP processor (crisis type, summary,
 ENRICHED_RISK   = "enriched-risk"   # After risk scoring
 ENRICHED_ENTITIES = "enriched-entities"  # Entity aggregation snapshots
 ENRICHED_VISION = "enriched-vision" # After image classification
+ENRICHED_COUNTED = "enriched-counted" # After source count aggregation
+ENRICHED_CLUSTERED = "enriched-clustered" # After geo-clustering
 
 # ── Misinfo ───────────────────────────────────────────────────────────────────
 ENRICHED_MISINFO = "enriched-misinfo"   # Misinformation detection output
+
+# ── Briefings ─────────────────────────────────────────────────────────────────
+BRIEFINGS       = "briefings"       # Periodic AI briefings
 
 # ── Alerts ────────────────────────────────────────────────────────────────────
 ALERTS_HIGH_PRIORITY = "alerts-high-priority"  # HIGH risk or MISINFO flagged
@@ -34,7 +39,10 @@ ALL_TOPICS = [
     ENRICHED_RISK,
     ENRICHED_ENTITIES,
     ENRICHED_VISION,
+    ENRICHED_COUNTED,
+    ENRICHED_CLUSTERED,
     ENRICHED_MISINFO,
+    BRIEFINGS,
     ALERTS_HIGH_PRIORITY,
     NLP_ERRORS,
 ]

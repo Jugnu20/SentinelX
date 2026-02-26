@@ -32,7 +32,7 @@ from confluent_kafka import Producer, KafkaException
 
 from producer.config import GNewsConfig, KafkaProducerConfig
 from kafka.serializers import build_article_message, validate_article_message, serialize_tweet
-from utils.logger import get_logger
+from shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 

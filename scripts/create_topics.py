@@ -29,7 +29,10 @@ TOPIC_SPECS = {
     "enriched-risk":         (3, 168),
     "enriched-entities":     (1, 24),    # snapshot topic, low throughput
     "enriched-vision":       (3, 168),
+    "enriched-counted":      (3, 168),
+    "enriched-clustered":    (3, 168),
     "enriched-misinfo":      (3, 168),
+    "briefings":             (3, 720),   # 30 days
     "alerts-high-priority":  (3, 720),   # 30 days — keep alerts longer
     "nlp-errors":            (1, 168),
 }
@@ -42,12 +45,12 @@ def create_all_topics(bootstrap: str = BOOTSTRAP) -> None:
     for attempt in range(1, 11):
         try:
             meta = admin.list_topics(timeout=5)
-            print(f"✅ Kafka reachable — {len(meta.brokers)} broker(s)")
+            print(f"[*] Kafka reachable — {len(meta.brokers)} broker(s)")
             break
         except KafkaException as e:
             if attempt == 10:
                 raise RuntimeError(f"Kafka not reachable after 10 attempts: {e}") from e
-            print(f"⏳ Waiting for Kafka... (attempt {attempt}/10)")
+            print(f"[.] Waiting for Kafka... (attempt {attempt}/10)")
             time.sleep(3)
 
     existing = admin.list_topics(timeout=10).topics
@@ -55,7 +58,7 @@ def create_all_topics(bootstrap: str = BOOTSTRAP) -> None:
     new_topics = []
     for name, (parts, ret_hours) in TOPIC_SPECS.items():
         if name in existing:
-            print(f"   ↩  {name} already exists")
+            print(f"   [-]  {name} already exists")
             continue
         new_topics.append(
             NewTopic(
@@ -78,12 +81,12 @@ def create_all_topics(bootstrap: str = BOOTSTRAP) -> None:
     for topic, future in results.items():
         try:
             future.result()
-            print(f"✅ Created: {topic}")
+            print(f"[*] Created: {topic}")
         except KafkaException as e:
             if "TOPIC_ALREADY_EXISTS" in str(e):
-                print(f"   ↩  {topic} already exists (race)")
+                print(f"   [-]  {topic} already exists (race)")
             else:
-                print(f"❌ Failed: {topic} — {e}")
+                print(f"[!] Failed: {topic} — {e}")
                 raise
 
 

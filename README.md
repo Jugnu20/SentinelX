@@ -36,33 +36,30 @@ copy .env.example .env
 # Open .env and set TWITTER_BEARER_TOKEN=<your token>
 ```
 
-### 3. Start Kafka Infrastructure
-
+### 3. Start Infrastructure
 ```powershell
-docker-compose up -d
+# Rebuild and start all services
+make build
+make up
 ```
-
-Wait ~30 seconds, then open **Kafka UI** → http://localhost:8080
 
 ### 4. Create Topics
-
 ```powershell
-python -m kafka.admin
+# Create all Kafka topics
+make topics
 ```
 
-### 5. Run the Pipeline
-
-**Terminal 1 — Consumer (start first):**
+### 5. Run the Data Flow
 ```powershell
-python run_consumer.py
-```
-
-**Terminal 2 — Producer:**
-```powershell
+# Start fetching articles from news APIs
 python run_producer.py
 ```
 
-Tweets matching your configured keywords stream in real-time. The consumer enriches each tweet and publishes to the `tweets-processed` topic.
+## 📊 Accessing the Data
+- **Kafka UI**: [http://localhost:8080](http://localhost:8080)
+- **QA API**: [http://localhost:8001](http://localhost:8001) (Try `/clusters`, `/hotspots`, `/briefing/latest`)
+- **WebSocket Feed**: `ws://localhost:8002/ws` (Real-time risk events)
+- **Metrics**: [http://localhost:9090](http://localhost:9090)
 
 ---
 

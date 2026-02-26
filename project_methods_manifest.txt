@@ -1,0 +1,283 @@
+# SENTINELX PROJECT METHODS MANIFEST
+
+## Services
+
+### NLP Service (services/nlp)
+
+#### NLPProcessor (processor.py)
+- **Name**: `__init__`
+  - **Location**: `services/nlp/processor.py:42`
+  - **Signature**: `__init__(self) -> None`
+  - **Description**: Loads five Hugging Face pipelines once at initialisation (zero-shot, summarization, NER, translation, QA).
+- **Name**: `_translate_if_needed`
+  - **Location**: `services/nlp/processor.py:87`
+  - **Signature**: `_translate_if_needed(self, text: str, lang: str) -> str`
+  - **Description**: Translates text to English using the ROMANCE-en model if the original language is not English.
+- **Name**: `_classify`
+  - **Location**: `services/nlp/processor.py:97`
+  - **Signature**: `_classify(self, text: str) -> tuple[str, float]`
+  - **Description**: Performs zero-shot classification on text to identify crisis types like disaster, riot, or fire.
+- **Name**: `_summarize`
+  - **Location**: `services/nlp/processor.py:106`
+  - **Signature**: `_summarize(self, text: str) -> str`
+  - **Description**: Generates a concise summary of the article content if it meets the minimum length requirement.
+- **Name**: `_extract_entities`
+  - **Location**: `services/nlp/processor.py:122`
+  - **Signature**: `_extract_entities(self, text: str) -> tuple[list[str], list[str]]`
+  - **Description**: Uses NER to extract location (LOC) and organisation (ORG) names from the text.
+- **Name**: `process`
+  - **Location**: `services/nlp/processor.py:135`
+  - **Signature**: `process(self, article: dict) -> dict`
+  - **Description**: Enriches a single article dictionary with crisis classification, summary, entities, and processing metadata.
+- **Name**: `batch_process`
+  - **Location**: `services/nlp/processor.py:170`
+  - **Signature**: `batch_process(self, articles: list[dict]) -> list[dict]`
+  - **Description**: Processes a list of articles in batches, including error handling and dead-letter queue routing for failures.
+- **Name**: `answer`
+  - **Location**: `services/nlp/processor.py:196`
+  - **Signature**: `answer(self, question: str, context: str) -> dict`
+  - **Description**: Runs the question-answering pipeline on a given context to extract the best answer for a user query.
+
+#### NLP Entrypoint (main.py)
+- **Name**: `_handle_signal`
+  - **Location**: `services/nlp/main.py:44`
+  - **Signature**: `_handle_signal(sig, frame)`
+  - **Description**: Sets a global shutdown flag when a SIGINT or SIGTERM signal is received.
+- **Name**: `_make_consumer`
+  - **Location**: `services/nlp/main.py:50`
+  - **Signature**: `_make_consumer() -> Consumer`
+  - **Description**: Creates and configures a Confluent Kafka Consumer for reading raw news and social feeds.
+- **Name**: `_make_producer`
+  - **Location**: `services/nlp/main.py:61`
+  - **Signature**: `_make_producer() -> Producer`
+  - **Description**: Creates and configures a Confluent Kafka Producer for publishing enriched NLP data.
+- **Name**: `_delivery_report`
+  - **Location**: `services/nlp/main.py:70`
+  - **Signature**: `_delivery_report(err, msg)`
+  - **Description**: Logs the success or failure of a Kafka message delivery.
+- **Name**: `run`
+  - **Location**: `services/nlp/main.py:77`
+  - **Signature**: `run()`
+  - **Description**: Main microservice loop that consumes raw data, processes it via NLPProcessor in batches, and publishes results.
+
+### Risk Service (services/risk)
+
+#### RiskScorer (scorer.py)
+- **Name**: `score`
+  - **Location**: `services/risk/scorer.py:37`
+  - **Signature**: `score(self, event: dict) -> dict`
+  - **Description**: Calculates a risk score and alert level based on crisis type, confidence, source count, and geography.
+- **Name**: `score_batch`
+  - **Location**: `services/risk/scorer.py:82`
+  - **Signature**: `score_batch(self, events: list[dict]) -> list[dict]`
+  - **Description**: Scores a batch of events by iterating through each event and calling the score method.
+
+#### Risk Entrypoint (main.py)
+- **Name**: `run`
+  - **Location**: `services/risk/main.py:45`
+  - **Signature**: `run()`
+  - **Description**: Consumes enriched NLP events, scores them, and publishes results to enriched-risk and alerts topics.
+
+### Misinformation Service (services/misinfo)
+
+#### MisinfoDetector (detector.py)
+- **Name**: `__init__`
+  - **Location**: `services/misinfo/detector.py:24`
+  - **Signature**: `__init__(self) -> None`
+  - **Description**: Loads the RoBERTa fake-news classification pipeline from Hugging Face.
+- **Name**: `analyze`
+  - **Location**: `services/misinfo/detector.py:33`
+  - **Signature**: `analyze(self, event: dict) -> dict`
+  - **Description**: Predicts REAL or FAKE label for an article and sets a flag if confidence exceeds the threshold.
+- **Name**: `batch_analyze`
+  - **Location**: `services/misinfo/detector.py:59`
+  - **Signature**: `batch_analyze(self, events: list[dict]) -> list[dict]`
+  - **Description**: Processes a batch of articles for misinformation detection with built-in failure recovery.
+
+#### Misinfo Entrypoint (main.py)
+- **Name**: `run`
+  - **Location**: `services/misinfo/main.py:47`
+  - **Signature**: `run()`
+  - **Description**: Main loop for the misinformation service that consumes enriched-nlp data and identifies potential fake news.
+
+### Entity Service (services/entities)
+
+#### EntityAggregator (aggregator.py)
+- **Name**: `__init__`
+  - **Location**: `services/entities/aggregator.py:25`
+  - **Signature**: `__init__(self, flush_interval_sec: int = 60) -> None`
+  - **Description**: Initialises thread-safe counters for locations, organisations, and crisis types.
+- **Name**: `ingest`
+  - **Location**: `services/entities/aggregator.py:32`
+  - **Signature**: `ingest(self, event: dict) -> None`
+  - **Description**: Increments global counts of locations and organisations found in an enriched NLP event.
+- **Name**: `snapshot`
+  - **Location**: `services/entities/aggregator.py:44`
+  - **Signature**: `snapshot(self) -> dict`
+  - **Description**: Generates a summary of the most active entities and resets counters for the next time window.
+
+#### Entity Entrypoint (main.py)
+- **Name**: `run`
+  - **Location**: `services/entities/main.py:47`
+  - **Signature**: `run()`
+  - **Description**: Service loop that aggregates entities over time and flushes snapshots to Kafka every minute.
+
+### Vision Service (services/vision)
+
+#### VisionProcessor (processor.py)
+- **Name**: `__init__`
+  - **Location**: `services/vision/processor.py:32`
+  - **Signature**: `__init__(self) -> None`
+  - **Description**: Loads the OpenAI CLIP model for zero-shot image classification.
+- **Name**: `_fetch_image`
+  - **Location**: `services/vision/processor.py:41`
+  - **Signature**: `_fetch_image(self, url: str)`
+  - **Description**: Downloads an image from a URL and converts it to a PIL Image format.
+- **Name**: `process`
+  - **Location**: `services/vision/processor.py:52`
+  - **Signature**: `process(self, event: dict) -> dict`
+  - **Description**: Identifies visual crisis indicators (fire, flood, etc.) in social media images using CLIP.
+
+#### Vision Entrypoint (main.py)
+- **Name**: `run`
+  - **Location**: `services/vision/main.py:43`
+  - **Signature**: `run()`
+  - **Description**: Consumes social media posts with images and publishes visual crisis enrichment data.
+
+### QA API (services/qa_api)
+
+- **Name**: `get_nlp`
+  - **Location**: `services/qa_api/main.py:45`
+  - **Signature**: `get_nlp()`
+  - **Description**: Lazy-loads the NLPProcessor for the FastAPI service.
+- **Name**: `_read_latest`
+  - **Location**: `services/qa_api/main.py:56`
+  - **Signature**: `_read_latest(topic: str, n: int = 20, timeout: float = 5.0)`
+  - **Description**: Reads the most recent messages from a Kafka topic to build context for QA.
+- **Name**: `read_root`
+  - **Location**: `services/qa_api/main.py:100`
+  - **Signature**: `read_root()`
+  - **Description**: Returns basic health and endpoint discovery information for the API.
+- **Name**: `ask`
+  - **Location**: `services/qa_api/main.py:124`
+  - **Signature**: `ask(req: AskRequest)`
+  - **Description**: Endpoint that answers natural language questions using latest crisis summaries as context.
+- **Name**: `hotspots`
+  - **Location**: `services/qa_api/main.py:164`
+  - **Signature**: `hotspots()`
+  - **Description**: Returns the latest entity aggregation snapshot showing active crisis regions.
+- **Name**: `alerts`
+  - **Location**: `services/qa_api/main.py:179`
+  - **Signature**: `alerts()`
+  - **Description**: Fetches the last 10 high-priority alerts generated by the risk and misinfo services.
+
+---
+
+## Data Producers
+
+### News Producer (news_producer.py)
+- **Name**: `fetch_from_gnews`
+  - **Location**: `producer/news_producer.py:70`
+  - **Signature**: `fetch_from_gnews(topic: str, cfg: GNewsConfig)`
+  - **Description**: Queries GNews for a specific topic and returns normalised article data.
+- **Name**: `fetch_from_mediastack`
+  - **Location**: `producer/news_producer.py:95`
+  - **Signature**: `fetch_from_mediastack(topic: str, cfg: MediastackConfig)`
+  - **Description**: Queries Mediastack API for news articles and normalises them to a shared schema.
+- **Name**: `_publish_articles`
+  - **Location**: `producer/news_producer.py:140`
+  - **Signature**: `_publish_articles(...) -> int`
+  - **Description**: Deduplicates, validates, and publishes a list of articles to the raw news topic.
+- **Name**: `run_news_producer`
+  - **Location**: `producer/news_producer.py:204`
+  - **Signature**: `run_news_producer(...)`
+  - **Description**: Unified loop that polls multiple news APIs and feeds the ingestion pipeline.
+
+### Twitter Producer (twitter_producer.py)
+- **Name**: `TweetStreamHandler.on_tweet`
+  - **Location**: `producer/twitter_producer.py:76`
+  - **Signature**: `on_tweet(self, tweet: tweepy.Tweet)`
+  - **Description**: Callback that processes incoming tweets from the filtered stream and pushes to Kafka.
+- **Name**: `run_producer`
+  - **Location**: `producer/twitter_producer.py:181`
+  - **Signature**: `run_producer(...)`
+  - **Description**: Configures and runs the Tweepy filtered stream for real-time social data ingestion.
+
+### Mock Producer (mock_producer.py)
+- **Name**: `_generate_fake_tweet`
+  - **Location**: `producer/mock_producer.py:92`
+  - **Signature**: `_generate_fake_tweet() -> dict`
+  - **Description**: Creates synthetic tweet data matching the production schema for development and testing.
+- **Name**: `run_mock_producer`
+  - **Location**: `producer/mock_producer.py:131`
+  - **Signature**: `run_mock_producer(...)`
+  - **Description**: Continuous loop that generates mock traffic to keep the pipeline active during development.
+
+---
+
+## Shared Utilities & Shared Logic
+
+### Logging & Metrics
+#### logging_config.py
+- **Name**: `_JSONFormatter.format`
+  - **Location**: `shared/logging_config.py:28`
+  - **Signature**: `format(self, record: logging.LogRecord) -> str`
+  - **Description**: Formats log records into a single-line JSON string including service name and metadata.
+- **Name**: `get_logger`
+  - **Location**: `shared/logging_config.py:48`
+  - **Signature**: `get_logger(service_name: str) -> logging.Logger`
+  - **Description**: Configures and returns a structured JSON logger for a microservice.
+
+#### metrics.py
+- **Name**: `record_processed`
+  - **Location**: `shared/metrics.py:60`
+  - **Signature**: `record_processed(self, crisis_type: str = \"unknown\", count: int = 1)`
+  - **Description**: Increments the Prometheus counter for processed messages by crisis type.
+- **Name**: `timer`
+  - **Location**: `shared/metrics.py:75`
+  - **Signature**: `timer(self)`
+  - **Description**: Context manager for measuring logic execution duration.
+
+#### logger.py (Legacy/Dev)
+- **Name**: `configure_logging`
+  - **Location**: `utils/logger.py:16`
+  - **Signature**: `configure_logging()`
+  - **Description**: Initialises structlog for colorized console output (dev) or JSON output (prod).
+
+### Kafka Helpers (kafka/)
+#### serializers.py
+- **Name**: `build_article_message`
+  - **Location**: `kafka/serializers.py:28`
+  - **Signature**: `build_article_message(article: Dict[str, Any], topic: str)`
+  - **Description**: Standardises raw API responses into the project's internal article schema.
+- **Name**: `validate_article_message`
+  - **Location**: `kafka/serializers.py:60`
+  - **Signature**: `validate_article_message(message: Dict[str, Any]) -> bool`
+  - **Description**: Verifies that required fields like article_id and title are present.
+
+#### admin.py
+- **Name**: `create_topics`
+  - **Location**: `kafka/admin.py:104`
+  - **Signature**: `create_topics(admin: AdminClient)`
+  - **Description**: Programmatically creates all required Kafka topics with specific partitioning and retention.
+
+---
+
+## Scripts & Monitoring
+
+- **Name**: `is_high_risk_location`
+  - **Location**: `config/high_risk_regions.py:30`
+  - **Signature**: `is_high_risk_location(locations: list[str]) -> bool`
+  - **Description**: Checks for known conflict or disaster zones in a list of extracted entities.
+- **Name**: `preload_all`
+  - **Location**: `scripts/preload_models.py:36`
+  - **Signature**: `preload_all()`
+  - **Description**: Downloads all necessary Hugging Face models into the shared cache directory.
+- **Name**: `run_health_check`
+  - **Location**: `monitoring/health_check.py:103`
+  - **Signature**: `run_health_check() -> int`
+  - **Description**: Runs a diagnostic suite verifying Kafka connectivity, topic existence, and consumer lag.
+- **Name**: `process_post`
+  - **Location**: `consumer/processor.py:76`
+  - **Signature**: `process_post(raw_message: Dict[str, Any]) -> Dict[str, Any]`
+  - **Description**: Enriches articles with word counts, rule-based sentiment, and entity extraction (legacy path).

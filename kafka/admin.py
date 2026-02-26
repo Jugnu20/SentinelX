@@ -40,7 +40,7 @@ except ImportError:
     NLP_ERRORS           = "nlp-errors"
 
 try:
-    from utils.logger import get_logger
+    from shared.logging_config import get_logger
     logger = get_logger(__name__)
     _use_logger = True
 except ImportError:

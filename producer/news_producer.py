@@ -31,7 +31,7 @@ from confluent_kafka import Producer, KafkaException
 
 from producer.config import GNewsConfig, MediastackConfig, KafkaProducerConfig
 from kafka.serializers import build_article_message, validate_article_message, serialize_tweet
-from utils.logger import get_logger
+from shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
@@ -43,9 +43,9 @@ MEDIASTACK_URL  = "http://api.mediastack.com/v1/news"   # Free tier = HTTP only
 
 def _delivery_report(err, msg) -> None:
     if err:
-        logger.error("kafka_delivery_failed", topic=msg.topic(), error=str(err))
+        logger.error("kafka_delivery_failed", extra={"topic": msg.topic(), "error": str(err)})
     else:
-        logger.debug("kafka_delivery_success", topic=msg.topic(), offset=msg.offset())
+        logger.debug("kafka_delivery_success", extra={"topic": msg.topic(), "offset": msg.offset()})
 
 
 # ── Kafka producer ────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ def build_kafka_producer(cfg: KafkaProducerConfig) -> Producer:
         "compression.type":  "snappy",
         "delivery.timeout.ms": 30000,
     })
-    logger.info("kafka_producer_created", bootstrap=cfg.bootstrap_servers)
+    logger.info("kafka_producer_created", extra={"bootstrap": cfg.bootstrap_servers})
     return p
 
 
@@ -80,15 +80,15 @@ def fetch_from_gnews(topic: str, cfg: GNewsConfig) -> list[dict]:
         }, timeout=15)
         r.raise_for_status()
         articles = r.json().get("articles", [])
-        logger.info("gnews_fetch_success", topic=topic, count=len(articles))
+        logger.info("gnews_fetch_success", extra={"topic": topic, "count": len(articles)})
         # tag the source so downstream knows where this came from
         for a in articles:
             a["_source_api"] = "gnews"
         return articles
     except requests.exceptions.HTTPError as exc:
-        logger.error("gnews_http_error", topic=topic, status=exc.response.status_code, error=str(exc))
+        logger.error("gnews_http_error", extra={"topic": topic, "status": exc.response.status_code, "error": str(exc)})
     except requests.exceptions.RequestException as exc:
-        logger.error("gnews_request_error", topic=topic, error=str(exc))
+        logger.error("gnews_request_error", extra={"topic": topic, "error": str(exc)})
     return []
 
 
@@ -109,7 +109,7 @@ def fetch_from_mediastack(topic: str, cfg: MediastackConfig) -> list[dict]:
         }, timeout=15)
         r.raise_for_status()
         raw_articles = r.json().get("data", [])
-        logger.info("mediastack_fetch_success", topic=topic, count=len(raw_articles))
+        logger.info("mediastack_fetch_success", extra={"topic": topic, "count": len(raw_articles)})
 
         # Normalise to GNews-compatible structure
         normalised = []
@@ -129,9 +129,9 @@ def fetch_from_mediastack(topic: str, cfg: MediastackConfig) -> list[dict]:
             })
         return normalised
     except requests.exceptions.HTTPError as exc:
-        logger.error("mediastack_http_error", topic=topic, status=exc.response.status_code, error=str(exc))
+        logger.error("mediastack_http_error", extra={"topic": topic, "status": exc.response.status_code, "error": str(exc)})
     except requests.exceptions.RequestException as exc:
-        logger.error("mediastack_request_error", topic=topic, error=str(exc))
+        logger.error("mediastack_request_error", extra={"topic": topic, "error": str(exc)})
     return []
 
 
@@ -142,23 +142,17 @@ def _publish_articles(
     topic_query: str,
     kafka_topic: str,
     kafka_producer: Producer,
-    seen_urls: Set[str],
 ) -> int:
-    """Deduplicate, build, validate, and publish articles to Kafka. Returns count published."""
+    """Build, validate, and publish articles to Kafka. Returns count published."""
     count = 0
-    new_articles = [a for a in articles if a.get("url") not in seen_urls]
-    skipped = len(articles) - len(new_articles)
-    if skipped:
-        logger.debug("articles_deduped", skipped=skipped, topic=topic_query)
-
-    for article in new_articles:
+    for article in articles:
         try:
             message = build_article_message(article, topic=topic_query)
             # Carry the source API tag through to the processed message
             message["source_api"] = article.get("_source_api", "unknown")
 
             if not validate_article_message(message):
-                logger.warning("invalid_article_skipped", url=article.get("url"))
+                logger.warning("invalid_article_skipped", extra={"url": article.get("url")})
                 continue
 
             kafka_producer.produce(
@@ -169,21 +163,22 @@ def _publish_articles(
             )
             kafka_producer.poll(0)
 
-            seen_urls.add(article.get("url", ""))
             count += 1
 
             logger.debug(
                 "article_produced",
-                article_id=message["article_id"],
-                source_api=message["source_api"],
-                source_name=message["source_name"],
-                title_preview=message["title"][:80],
+                extra={
+                    "article_id": message["article_id"],
+                    "source_api": message["source_api"],
+                    "source_name": message["source_name"],
+                    "title_preview": message["title"][:80],
+                }
             )
 
         except KafkaException as exc:
-            logger.error("kafka_produce_error", error=str(exc))
+            logger.error("kafka_produce_error", extra={"error": str(exc)})
         except Exception as exc:  # noqa: BLE001
-            logger.error("article_processing_error", error=str(exc))
+            logger.error("article_processing_error", extra={"error": str(exc)})
 
     return count
 
@@ -195,7 +190,7 @@ _shutdown = False
 
 def _handle_signal(sig, frame) -> None:
     global _shutdown
-    logger.info("shutdown_signal_received", signal=sig)
+    logger.info("shutdown_signal_received", extra={"signal": sig})
     _shutdown = True
 
 
@@ -224,14 +219,14 @@ def run_news_producer(
         try:
             gnews_cfg = GNewsConfig.from_env()
         except ValueError as e:
-            logger.warning("gnews_disabled", reason=str(e))
+            logger.warning("gnews_disabled", extra={"reason": str(e)})
             gnews_cfg = None
 
     if mediastack_cfg is None:
         try:
             mediastack_cfg = MediastackConfig.from_env()
         except ValueError as e:
-            logger.warning("mediastack_disabled", reason=str(e))
+            logger.warning("mediastack_disabled", extra={"reason": str(e)})
             mediastack_cfg = None
 
     if gnews_cfg is None and mediastack_cfg is None:
@@ -243,8 +238,6 @@ def run_news_producer(
     kafka_producer = build_kafka_producer(kafka_cfg)
     kafka_topic    = kafka_cfg.topic_raw
 
-    # Shared deduplication across both APIs
-    seen_urls: Set[str] = set()
     total_count = 0
 
     # Use the shorter poll interval between enabled sources
@@ -253,9 +246,11 @@ def run_news_producer(
 
     logger.info(
         "unified_news_producer_starting",
-        sources=[s for s, c in [("gnews", gnews_cfg), ("mediastack", mediastack_cfg)] if c],
-        poll_interval_sec=poll_interval,
-        kafka_topic=kafka_topic,
+        extra={
+            "sources": [s for s, c in [("gnews", gnews_cfg), ("mediastack", mediastack_cfg)] if c],
+            "poll_interval_sec": poll_interval,
+            "kafka_topic": kafka_topic,
+        }
     )
 
     while not _shutdown:
@@ -268,7 +263,7 @@ def run_news_producer(
                     break
                 articles = fetch_from_gnews(topic, gnews_cfg)
                 cycle_count += _publish_articles(
-                    articles, topic, kafka_topic, kafka_producer, seen_urls
+                    articles, topic, kafka_topic, kafka_producer
                 )
 
         # ── Mediastack ─────────────────────────────────────────────────
@@ -278,15 +273,17 @@ def run_news_producer(
                     break
                 articles = fetch_from_mediastack(topic, mediastack_cfg)
                 cycle_count += _publish_articles(
-                    articles, topic, kafka_topic, kafka_producer, seen_urls
+                    articles, topic, kafka_topic, kafka_producer
                 )
 
         total_count += cycle_count
         logger.info(
             "poll_cycle_complete",
-            cycle_new=cycle_count,
-            total_published=total_count,
-            next_poll_in_sec=poll_interval,
+            extra={
+                "cycle_new": cycle_count,
+                "total_published": total_count,
+                "next_poll_in_sec": poll_interval,
+            }
         )
 
         # Interruptible sleep
@@ -297,4 +294,4 @@ def run_news_producer(
 
     logger.info("flushing_kafka_producer")
     kafka_producer.flush(timeout=30)
-    logger.info("news_producer_stopped", total_articles=total_count)
+    logger.info("news_producer_stopped", extra={"total_articles": total_count})

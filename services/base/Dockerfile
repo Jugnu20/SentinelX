@@ -36,7 +36,11 @@ RUN pip install --no-cache-dir \
     uvicorn==0.27.0 \
     prometheus-client==0.19.0 \
     python-dotenv==1.0.0 \
-    structlog==23.2.0
+    structlog==23.2.0 \
+    redis==5.0.1 \
+    scikit-learn==1.4.0 \
+    geopy==2.4.1 \
+    apscheduler==3.10.4
 
 # Copy shared config and utils from project root
 COPY config/ ./config/
