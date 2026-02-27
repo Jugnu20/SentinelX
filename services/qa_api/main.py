@@ -33,10 +33,21 @@ BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 
 from config.topics import ENRICHED_NLP, ENRICHED_ENTITIES, ALERTS_HIGH_PRIORITY, ENRICHED_CLUSTERED, BRIEFINGS
 
+from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(
     title="SentinelX QA API",
     description="Natural language queries on live crisis event data",
     version="1.0.0",
+)
+
+# Enable CORS for frontend integration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # ── Lazy-loaded NLP processor (shared with NLP service) ───────────────────────
